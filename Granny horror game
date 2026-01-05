@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Granny - The Escape</title>
+    <style>
+        body { margin: 0; background: #000; color: white; overflow: hidden; font-family: 'Courier New', Courier; touch-action: none; }
+        canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+        #ui { position: absolute; top: 10px; left: 10px; pointer-events: none; z-index: 10; }
+        .controls { position: absolute; bottom: 20px; width: 100%; display: flex; justify-content: space-between; padding: 0 20px; box-sizing: border-box; z-index: 10; }
+        .dpad { display: grid; grid-template-columns: 60px 60px 60px; gap: 5px; }
+        .btn { width: 60px; height: 60px; background: rgba(255,255,255,0.1); border: 1px solid #fff; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+        #hide-btn { width: 80px; height: 80px; border-radius: 50%; background: rgba(139, 0, 0, 0.4); border: 2px solid red; }
+        #screen-msg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: black; display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; visibility: hidden; }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <h2 id="day-display">Day 1</h2>
+    <div id="inventory">Objective: Find the Gold Key</div>
+    <div id="hiding-indicator" style="display:none; color:cyan;">YOU ARE HIDDEN</div>
+</div>
+
+<div class="controls">
+    <div class="dpad">
+        <div></div><div class="btn" id="up">W</div><div></div>
+        <div class="btn" id="left">A</div><div class="btn" id="down">S</div><div class="btn" id="right">D</div>
+    </div>
+    <div class="btn" id="hide-btn">HIDE</div>
+</div>
+
+<div id="screen-msg">
+    <h1 id="msg-text">DAY 1</h1>
+    <p id="sub-text"></p>
+    <button id="retry-btn" style="display:none;" onclick="location.reload()">RESTART</button>
+</div>
+
+<canvas id="screen"></canvas>
+
+<script>
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+let currentDay = 1, isDead = false, hasKey = false;
+
+const TILE_SIZE = 64;
+// 1: Wall, 2: Hiding Spot, 3: Key, 4: Exit Door
+const MAP = [
+    [1,1,1,1,1,1,1,1,1,1,1,1],
+    [1,0,0,0,0,0,0,1,3,0,0,1],
+    [1,0,1,1,0,1,0,1,1,1,0,1],
+    [1,0,1,2,0,1,0,0,0,2,0,1],
+    [1,0,1,0,0,1,1,1,0,1,0,1],
+    [1,4,0,0,0,0,0,0,0,0,0,1],
+    [1,1,1,1,1,1,1,1,1,1,1,1]
+];
+
+const player = { x: 96, y: 96, dir: 0, speed: 2.2, rotSpeed: 0.06, isHidden: false };
+const granny = { x: 500, y: 200, speed: 1.5, startX: 500, startY: 200 };
+const keys = {};
+
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.onresize = resize; resize();
+
+// Input
+window.onkeydown = (e) => keys[e.code] = true;
+window.onkeyup = (e) => keys[e.code] = false;
+const setupBtn = (id, code) => {
+    const el = document.getElementById(id);
+    el.ontouchstart = (e) => { e.preventDefault(); keys[code] = true; };
+    el.ontouchend = (e) => { e.preventDefault(); keys[code] = false; };
+};
+setupBtn('up', 'KeyW'); setupBtn('down', 'KeyS'); setupBtn('left', 'ArrowLeft'); setupBtn('right', 'ArrowRight');
+
+document.getElementById('hide-btn').ontouchstart = (e) => {
+    e.preventDefault();
+    let gx = Math.floor(player.x / TILE_SIZE), gy = Math.floor(player.y / TILE_SIZE);
+    if (MAP[gy][gx] === 2) {
+        let distToGranny = Math.sqrt((player.x - granny.x)**2 + (player.y - granny.y)**2);
+        // If granny is too close (within 150 units), she catches you hiding!
+        if (distToGranny < 150) {
+            caught("She saw you hiding!");
+        } else {
+            player.isHidden = !player.isHidden;
+            document.getElementById('hiding-indicator').style.display = player.isHidden ? 'block' : 'none';
+        }
+    }
+};
+
+function caught(reason = "") {
+    if (isDead) return;
+    isDead = true;
+    const msg = document.getElementById('screen-msg');
+    msg.style.visibility = 'visible';
+    document.getElementById('msg-text').innerText = currentDay < 5 ? "DAY " + (currentDay + 1) : "GAME OVER";
+    document.getElementById('sub-text').innerText = reason;
+    
+    setTimeout(() => {
+        if (currentDay < 5) {
+            currentDay++;
+            resetLevel();
+            msg.style.visibility = 'hidden';
+            isDead = false;
+        } else {
+            document.getElementById('retry-btn').style.display = "block";
+        }
+    }, 2500);
+}
+
+function resetLevel() {
+    player.x = 96; player.y = 96; player.isHidden = false;
+    granny.x = granny.startX; granny.y = granny.startY;
+    document.getElementById('day-display').innerText = "Day " + currentDay;
+}
+
+function update() {
+    if (isDead) return;
+    if (!player.isHidden) {
+        if (keys['ArrowLeft'] || keys['KeyA']) player.dir -= player.rotSpeed;
+        if (keys['ArrowRight'] || keys['KeyD']) player.dir += player.rotSpeed;
+        let dx = Math.cos(player.dir) * player.speed, dy = Math.sin(player.dir) * player.speed;
+        if (keys['KeyW'] || keys['KeyS']) {
+            let mult = keys['KeyW'] ? 1 : -1;
+            let newX = player.x + dx * mult, newY = player.y + dy * mult;
+            let tx = Math.floor(newX/TILE_SIZE), ty = Math.floor(newY/TILE_SIZE);
+            if (MAP[ty][tx] !== 1) {
+                if (MAP[ty][tx] === 3) { MAP[ty][tx] = 0; hasKey = true; document.getElementById('inventory').innerText = "Found: GOLD KEY. Go to EXIT!"; }
+                if (MAP[ty][tx] === 4) {
+                    if (hasKey) { alert("YOU ESCAPED!"); location.reload(); }
+                    else { document.getElementById('inventory').innerText = "Door is LOCKED. Need Key!"; return; }
+                }
+                player.x = newX; player.y = newY;
+            }
+        }
+    }
+    let tx = player.isHidden ? granny.startX : player.x, ty = player.isHidden ? granny.startY : player.y;
+    let dx = tx - granny.x, dy = ty - granny.y, d = Math.sqrt(dx*dx + dy*dy);
+    if (d < 30 && !player.isHidden) caught("Granny caught you!");
+    if (d > 5) { granny.x += (dx/d)*granny.speed; granny.y += (dy/d)*granny.speed; }
+}
+
+function draw() {
+    ctx.fillStyle = "#050505"; ctx.fillRect(0,0,canvas.width,canvas.height);
+    const FOV = Math.PI/3, rays = canvas.width/6;
+    for(let i=0; i<rays; i++) {
+        let angle = (player.dir - FOV/2) + (i * (FOV/rays));
+        let d = 0, hit = 0;
+        while(d < 600) {
+            d += 4;
+            let tx = Math.floor((player.x + Math.cos(angle)*d)/TILE_SIZE);
+            let ty = Math.floor((player.y + Math.sin(angle)*d)/TILE_SIZE);
+            if (MAP[ty] && MAP[ty][tx] > 0 && MAP[ty][tx] !== 3) { hit = MAP[ty][tx]; break; }
+        }
+        let h = (TILE_SIZE * canvas.height) / (d * Math.cos(angle - player.dir));
+        let l = 1 - (d/600);
+        ctx.fillStyle = hit===2?`rgb(0,0,${150*l})`:hit===4?`rgb(${150*l},0,0)`:`rgb(${100*l},${100*l},${100*l})`;
+        ctx.fillRect(i*6, (canvas.height-h)/2, 6, h);
+    }
+    let g = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 40, canvas.width/2, canvas.height/2, canvas.width/1.2);
+    g.addColorStop(0,"transparent"); g.addColorStop(1,"black");
+    ctx.fillStyle = g; ctx.fillRect(0,0,canvas.width,canvas.height);
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>
